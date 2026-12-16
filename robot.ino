@@ -12,15 +12,15 @@ const char *password = "ESP32CAM";
 // External LED GPIO
 int ledPin = 13;
 
-// TB6612FNG motor driver GPIO
-// ※ 実配線に合わせて変更してください（GPIO 34〜39 は入力専用のためPWM/出力不可）
-int motorPinPwmA = 14;  // TB6612FNG PWMA
-int motorPinAin1 = 15;  // TB6612FNG AIN1
-int motorPinAin2 = 16;  // TB6612FNG AIN2
-
-int motorPinPwmB = 33;  // TB6612FNG PWMB
-int motorPinBin1 = 4;   // TB6612FNG BIN1
-int motorPinBin2 = -1;  // 必要なら空きGPIOを指定（未使用時は -1）
+// TB6612FNG motor driver GPIO (2 drivers, 4 motors: 2 per side)
+// IN1 only HIGH -> forward, IN2 only HIGH -> reverse, otherwise stop.
+// Index order: {left motor1, left motor2, right motor1, right motor2}
+// ※ GPIO0/2/12/15 are boot-strapping pins. Keep motor driver inputs
+//   high-impedance (no pull-ups/downs) so the board boots correctly.
+int motorIn1Pins[] = {2, 13, 12, 32};  // 左ain1, 左bin1, 右ain1, 右bin1
+int motorIn2Pins[] = {0, 15, 14, 33};  // 左ain2, 左bin2, 右ain2, 右bin2
+extern const int kMotorCount = 4;
+extern const int kLeftMotorCount = 2;
 
 // カメラ初期化のON/OFF（0にするとカメラなしでWi-Fi/HTTPだけ動作。電源診断用）
 #define ENABLE_CAMERA 1

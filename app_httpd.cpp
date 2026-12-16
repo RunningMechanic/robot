@@ -102,49 +102,30 @@ void enable_led(bool en) {
 #endif
 
 // =========================================================================
-// TB6612FNG モータードライバ制御（PWMA/AIN1/AIN2, PWMB/BIN1/BIN2）
+// TB6612FNG motor driver control (2 drivers, 4 motors: 2 per side)
+// IN1 only HIGH -> forward, IN2 only HIGH -> reverse, otherwise stop.
 // =========================================================================
-extern int motorPinPwmA;
-extern int motorPinAin1;
-extern int motorPinAin2;
+extern int motorIn1Pins[];
+extern int motorIn2Pins[];
+extern const int kMotorCount;
+extern const int kLeftMotorCount;
 
-extern int motorPinPwmB;
-extern int motorPinBin1;
-extern int motorPinBin2;
-
-static bool g_pwm_a_ready = false;
-static bool g_pwm_b_ready = false;
 static int g_motor_speed = 200;
 static char g_motor_dir[16] = "stop";
 
-static void safeWritePin(int pin, uint8_t level) {
-  if (pin >= 0) {
-    digitalWrite(pin, level);
+static void setMotorOutput(int in1Pin, int in2Pin, int direction) {
+  if (in1Pin < 0 || in2Pin < 0) {
+    return;
   }
-}
-
-static void safeWritePwm(int pin, bool ready, uint32_t duty) {
-  if (pin >= 0 && ready) {
-    ledcWrite(pin, duty);
-  }
-}
-
-static void driveChannelTB6612(int pwmPin, bool pwmReady, int in1Pin, int in2Pin, int signedSpeed) {
-  if (signedSpeed > 255) signedSpeed = 255;
-  if (signedSpeed < -255) signedSpeed = -255;
-
-  if (signedSpeed > 0) {
-    safeWritePin(in1Pin, HIGH);
-    safeWritePin(in2Pin, LOW);
-    safeWritePwm(pwmPin, pwmReady, (uint32_t)signedSpeed);
-  } else if (signedSpeed < 0) {
-    safeWritePin(in1Pin, LOW);
-    safeWritePin(in2Pin, HIGH);
-    safeWritePwm(pwmPin, pwmReady, (uint32_t)(-signedSpeed));
+  if (direction > 0) {
+    digitalWrite(in1Pin, HIGH);
+    digitalWrite(in2Pin, LOW);
+  } else if (direction < 0) {
+    digitalWrite(in1Pin, LOW);
+    digitalWrite(in2Pin, HIGH);
   } else {
-    safeWritePin(in1Pin, LOW);
-    safeWritePin(in2Pin, LOW);
-    safeWritePwm(pwmPin, pwmReady, 0);
+    digitalWrite(in1Pin, LOW);
+    digitalWrite(in2Pin, LOW);
   }
 }
 
@@ -158,51 +139,43 @@ static void applyMotorCommand(const char *dir, int speed) {
 
   strlcpy(g_motor_dir, dir, sizeof(g_motor_dir));
 
+  // direction per motor index: +1 forward, -1 reverse, 0 stop
+  int dirs[8] = {0};
+
   if (strcmp(dir, "forward") == 0) {
-    driveChannelTB6612(motorPinPwmA, g_pwm_a_ready, motorPinAin1, motorPinAin2, g_motor_speed);
-    driveChannelTB6612(motorPinPwmB, g_pwm_b_ready, motorPinBin1, motorPinBin2, g_motor_speed);
+    for (int i = 0; i < kMotorCount; i++) dirs[i] = 1;
   } else if (strcmp(dir, "backward") == 0) {
-    driveChannelTB6612(motorPinPwmA, g_pwm_a_ready, motorPinAin1, motorPinAin2, -g_motor_speed);
-    driveChannelTB6612(motorPinPwmB, g_pwm_b_ready, motorPinBin1, motorPinBin2, -g_motor_speed);
+    for (int i = 0; i < kMotorCount; i++) dirs[i] = -1;
   } else if (strcmp(dir, "left") == 0) {
-    driveChannelTB6612(motorPinPwmA, g_pwm_a_ready, motorPinAin1, motorPinAin2, -g_motor_speed);
-    driveChannelTB6612(motorPinPwmB, g_pwm_b_ready, motorPinBin1, motorPinBin2, g_motor_speed);
+    // 左側を後退、右側を前進（その場で左旋回）
+    for (int i = 0; i < kLeftMotorCount && i < kMotorCount; i++) dirs[i] = -1;
+    for (int i = kLeftMotorCount; i < kMotorCount; i++) dirs[i] = 1;
   } else if (strcmp(dir, "right") == 0) {
-    driveChannelTB6612(motorPinPwmA, g_pwm_a_ready, motorPinAin1, motorPinAin2, g_motor_speed);
-    driveChannelTB6612(motorPinPwmB, g_pwm_b_ready, motorPinBin1, motorPinBin2, -g_motor_speed);
+    // 右側を後退、左側を前進（その場で右旋回）
+    for (int i = 0; i < kLeftMotorCount && i < kMotorCount; i++) dirs[i] = 1;
+    for (int i = kLeftMotorCount; i < kMotorCount; i++) dirs[i] = -1;
   } else {
     strlcpy(g_motor_dir, "stop", sizeof(g_motor_dir));
-    driveChannelTB6612(motorPinPwmA, g_pwm_a_ready, motorPinAin1, motorPinAin2, 0);
-    driveChannelTB6612(motorPinPwmB, g_pwm_b_ready, motorPinBin1, motorPinBin2, 0);
+  }
+
+  for (int i = 0; i < kMotorCount; i++) {
+    setMotorOutput(motorIn1Pins[i], motorIn2Pins[i], dirs[i]);
   }
 }
 
 void setupMotorControl() {
-  const uint32_t pwmFreq = 1000;
-  const uint8_t pwmResolution = 8;
-
-  if (motorPinAin1 >= 0) {
-    pinMode(motorPinAin1, OUTPUT);
-    digitalWrite(motorPinAin1, LOW);
+  for (int i = 0; i < kMotorCount; i++) {
+    if (motorIn1Pins[i] >= 0) {
+      pinMode(motorIn1Pins[i], OUTPUT);
+      digitalWrite(motorIn1Pins[i], LOW);
+    }
+    if (motorIn2Pins[i] >= 0) {
+      pinMode(motorIn2Pins[i], OUTPUT);
+      digitalWrite(motorIn2Pins[i], LOW);
+    }
   }
-  if (motorPinAin2 >= 0) {
-    pinMode(motorPinAin2, OUTPUT);
-    digitalWrite(motorPinAin2, LOW);
-  }
-  if (motorPinBin1 >= 0) {
-    pinMode(motorPinBin1, OUTPUT);
-    digitalWrite(motorPinBin1, LOW);
-  }
-  if (motorPinBin2 >= 0) {
-    pinMode(motorPinBin2, OUTPUT);
-    digitalWrite(motorPinBin2, LOW);
-  }
-
-  g_pwm_a_ready = (motorPinPwmA >= 0) ? ledcAttach(motorPinPwmA, pwmFreq, pwmResolution) : false;
-  g_pwm_b_ready = (motorPinPwmB >= 0) ? ledcAttach(motorPinPwmB, pwmFreq, pwmResolution) : false;
-
-  log_i("Motor PWM attach: A=%d(pin=%d), B=%d(pin=%d)", g_pwm_a_ready, motorPinPwmA, g_pwm_b_ready, motorPinPwmB);
   applyMotorCommand("stop", g_motor_speed);
+  log_i("Motor outputs configured: %d motors (2 per side), IN1/IN2 control", kMotorCount);
 }
 
 static esp_err_t bmp_handler(httpd_req_t *req) {
